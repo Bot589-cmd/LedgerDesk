@@ -5,7 +5,7 @@ use uuid::Uuid;
 use crate::db::{get_meta, now_iso, remote_wins_lww, set_meta, DbState};
 use crate::errors::{AppError, AppResult};
 use crate::keyring_store::get_sync_token;
-use crate::models::{Product, SyncOutboxItem, SyncRunResult};
+use crate::models::{Customer, Product, SyncOutboxItem, SyncRunResult};
 
 #[derive(Debug, Serialize)]
 struct SyncPushPayload {
@@ -32,6 +32,8 @@ struct SyncResponse {
     rejected: Vec<RejectedMutation>,
     #[serde(default)]
     remote_products: Vec<Product>,
+    #[serde(default)]
+    remote_customers: Vec<Customer>,
     next_cursor: Option<String>,
 }
 
@@ -238,9 +240,9 @@ pub async fn run_sync(state: &DbState, endpoint_url: &str) -> AppResult<SyncRunR
         tx.execute(
             "INSERT INTO products (
                 id, sku, barcode, name, category, hsn_code, unit,
-                unit_price, gst_rate, stock_qty, reorder_level,
+                unit_price, purchase_cost, gst_rate, stock_qty, reorder_level,
                 is_active, version, device_id, deleted_at, created_at, updated_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
              ON CONFLICT(id) DO UPDATE SET
                 sku = excluded.sku,
                 barcode = excluded.barcode,
@@ -249,6 +251,7 @@ pub async fn run_sync(state: &DbState, endpoint_url: &str) -> AppResult<SyncRunR
                 hsn_code = excluded.hsn_code,
                 unit = excluded.unit,
                 unit_price = excluded.unit_price,
+                purchase_cost = excluded.purchase_cost,
                 gst_rate = excluded.gst_rate,
                 stock_qty = excluded.stock_qty,
                 reorder_level = excluded.reorder_level,
@@ -266,10 +269,116 @@ pub async fn run_sync(state: &DbState, endpoint_url: &str) -> AppResult<SyncRunR
                 remote.hsn_code,
                 remote.unit,
                 remote.unit_price,
+                remote.purchase_cost,
                 remote.gst_rate,
                 remote.stock_qty,
                 remote.reorder_level,
                 if remote.deleted_at.is_some() { 0 } else { remote.is_active },
+                remote.version,
+                remote.device_id,
+                remote.deleted_at,
+                remote.created_at,
+                remote.updated_at,
+            ],
+        )?;
+        pulled += 1;
+    }
+
+    // Apply remote customer deltas (including Udhaar balances & tombstones) via LWW.
+    for remote in &sync_res.remote_customers {
+        let local_opt: Option<(String, String, String)> = tx
+            .query_row(
+                "SELECT updated_at, device_id,
+                        json_object(
+                            'id', id, 'name', name, 'phone', phone,
+                            'outstanding_balance', outstanding_balance,
+                            'credit_limit', credit_limit, 'deleted_at', deleted_at
+                        )
+                 FROM customers WHERE id = ?1",
+                params![remote.id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+
+        if let Some((local_updated_at, local_device_id, local_payload)) = local_opt {
+            let remote_json = serde_json::to_string(remote).unwrap_or_default();
+            if local_updated_at != remote.updated_at || local_device_id != remote.device_id {
+                let remote_wins = remote_wins_lww(
+                    &local_updated_at,
+                    &local_device_id,
+                    &remote.updated_at,
+                    &remote.device_id,
+                );
+                let (resolution, win_dev, win_ts, lose_dev, lose_ts) = if remote_wins {
+                    (
+                        "REMOTE_WINS_LWW",
+                        &remote.device_id,
+                        &remote.updated_at,
+                        &local_device_id,
+                        &local_updated_at,
+                    )
+                } else {
+                    (
+                        "LOCAL_WINS_LWW",
+                        &local_device_id,
+                        &local_updated_at,
+                        &remote.device_id,
+                        &remote.updated_at,
+                    )
+                };
+                tx.execute(
+                    "INSERT INTO sync_conflicts (
+                        id, entity_type, entity_id, resolution,
+                        winner_device_id, winner_updated_at,
+                        loser_device_id, loser_updated_at,
+                        local_payload, remote_payload, created_at
+                     ) VALUES (?1, 'customer', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                    params![
+                        format!("cnf-{}", Uuid::new_v4()),
+                        remote.id,
+                        resolution,
+                        win_dev,
+                        win_ts,
+                        lose_dev,
+                        lose_ts,
+                        local_payload,
+                        remote_json,
+                        ts,
+                    ],
+                )?;
+                conflicts += 1;
+                if !remote_wins {
+                    continue;
+                }
+            } else {
+                continue;
+            }
+        }
+
+        tx.execute(
+            "INSERT INTO customers (
+                id, name, phone, gstin, place_of_supply, credit_limit,
+                outstanding_balance, version, device_id, deleted_at, created_at, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+             ON CONFLICT(id) DO UPDATE SET
+                name = excluded.name,
+                phone = excluded.phone,
+                gstin = excluded.gstin,
+                place_of_supply = excluded.place_of_supply,
+                credit_limit = excluded.credit_limit,
+                outstanding_balance = excluded.outstanding_balance,
+                version = excluded.version,
+                device_id = excluded.device_id,
+                deleted_at = excluded.deleted_at,
+                updated_at = excluded.updated_at",
+            params![
+                remote.id,
+                remote.name,
+                remote.phone,
+                remote.gstin,
+                remote.place_of_supply,
+                remote.credit_limit,
+                remote.outstanding_balance,
                 remote.version,
                 remote.device_id,
                 remote.deleted_at,

@@ -30,20 +30,46 @@ It is designed for retail counters and small businesses that need fast, reliable
 
 ---
 
-## Prerequisites
+### Platform Setup (Desktop + Android-first)
 
-1. **Node.js 20+** and **npm**
-2. **Rust (stable via `rustup`)** — Tauri v2 requires a recent `rustc` (1.92+, `1.97+` for the latest resolved crates).
-   - **Windows note:** If you see a `rustc is not supported` error even after running `rustup update stable`, check if an older Chocolatey `rustc.exe` is ahead of `rustup` on your `PATH`:
-     ```powershell
-     Get-Command rustc -All
-     ```
-     Fix for the current session:
-     ```powershell
-     $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
-     ```
-     Fix permanently by running `choco uninstall rust` (Admin) or moving `%USERPROFILE%\.cargo\bin` above `C:\ProgramData\chocolatey\bin` in **Environment Variables → Path**.
-3. **Platform build tools** (on Windows: Microsoft C++ Build Tools + WebView2 Runtime, which is preinstalled on Windows 11).
+#### Desktop (Windows / macOS / Linux)
+- **Node.js 20+** and **npm**
+- **Rust (stable via `rustup`)**
+- On Windows: Microsoft C++ Build Tools + WebView2 Runtime.
+
+#### Android (Tauri v2 Mobile)
+```powershell
+# 1. Install Android SDK, NDK, and Java 17+, and set ANDROID_HOME + NDK_HOME
+# 2. Add Rust Android targets
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+
+# 3. Initialize Tauri Android project (one-time)
+npm run tauri android init
+
+# 4. Run on a connected Android device or emulator
+npm run tauri android dev
+
+# 5. Build release APK/AAB
+npm run tauri android build
+```
+
+When you run `tauri android init`, add these permissions to `src-tauri/gen/android/app/src/main/AndroidManifest.xml`:
+```xml
+<uses-permission android:name="android.permission.CAMERA" />
+<uses-permission android:name="android.permission.BLUETOOTH" />
+<uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
+<uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+<uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
+```
+
+### Environment Variables (`sync-api/.env.local`)
+| Variable | Purpose |
+| --- | --- |
+| `SUPABASE_URL` | Your Supabase project URL |
+| `SUPABASE_SERVICE_ROLE_KEY` | Service role key used only server-side by `/api/sync` |
+| `LEDGERDESK_SYNC_TOKEN` | Long random Bearer token (also stored in the app's OS keyring) |
+
+*(Optional Snap-to-Stock Vision AI key is stored directly in your OS keyring inside **Settings → Sync & Keyring** — never in `.env` inside the frontend, SQLite, or `localStorage`.)*
 
 ---
 

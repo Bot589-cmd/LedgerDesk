@@ -15,6 +15,13 @@ pub enum AppError {
         available: f64,
     },
 
+    #[error("Credit limit exceeded for {customer}: limit {limit:.2}, projected {projected:.2}")]
+    CreditLimitExceeded {
+        customer: String,
+        limit: f64,
+        projected: f64,
+    },
+
     #[error("Not found: {entity} ({id})")]
     NotFound { entity: String, id: String },
 
@@ -33,6 +40,12 @@ pub enum AppError {
 
     #[error("PDF generation error: {0}")]
     Pdf(String),
+
+    #[error("Printer error: {0}")]
+    Printer(String),
+
+    #[error("Export error: {0}")]
+    Export(String),
 
     #[error("IO error: {0}")]
     Io(#[from] std::io::Error),
@@ -74,6 +87,18 @@ impl Serialize for AppError {
                     "available": available
                 })),
             ),
+            AppError::CreditLimitExceeded {
+                customer,
+                limit,
+                projected,
+            } => (
+                "CREDIT_LIMIT_EXCEEDED",
+                Some(serde_json::json!({
+                    "customer": customer,
+                    "limit": limit,
+                    "projected": projected
+                })),
+            ),
             AppError::NotFound { entity, id } => (
                 "NOT_FOUND",
                 Some(serde_json::json!({ "entity": entity, "id": id })),
@@ -89,6 +114,8 @@ impl Serialize for AppError {
             ),
             AppError::Keyring(_) => ("KEYRING_ERROR", None),
             AppError::Pdf(_) => ("PDF_ERROR", None),
+            AppError::Printer(_) => ("PRINTER_ERROR", None),
+            AppError::Export(_) => ("EXPORT_ERROR", None),
             AppError::Io(_) => ("IO_ERROR", None),
             AppError::Network(_) => ("SYNC_NETWORK_ERROR", None),
             AppError::Serialization(_) => ("SERIALIZATION_ERROR", None),

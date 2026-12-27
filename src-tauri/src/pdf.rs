@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use crate::errors::{AppError, AppResult};
-use crate::models::{Invoice, PdfExportResult};
+use crate::models::{BusinessSettings, Invoice, PdfExportResult};
 
 /// Escapes special characters for PDF literal string objects (`(...)`).
 fn pdf_escape(text: &str) -> String {
@@ -116,7 +116,7 @@ fn build_single_page_pdf(width_pt: f64, height_pt: f64, content_stream: &str) ->
     pdf
 }
 
-fn generate_a4_pdf(invoice: &Invoice) -> Vec<u8> {
+fn generate_a4_pdf(invoice: &Invoice, settings: &BusinessSettings) -> Vec<u8> {
     let width = 595.28;
     let height = 841.89;
     let left = 40.0;
@@ -124,10 +124,15 @@ fn generate_a4_pdf(invoice: &Invoice) -> Vec<u8> {
     let mut s = String::with_capacity(4096);
     let mut y = height - 48.0;
 
-    draw_text(&mut s, "F2", 18.0, left, y, "LEDGERDESK RETAIL PVT. LTD.");
+    draw_text(&mut s, "F2", 18.0, left, y, &settings.legal_name.to_uppercase());
     draw_text(&mut s, "F2", 14.0, right - 105.0, y, "TAX INVOICE");
     y -= 16.0;
-    draw_text(&mut s, "F1", 9.0, left, y, "GSTIN: 27AABCL1234F1Z5  |  Plot 42, MG Road, Mumbai - 400001");
+    let seller_line = format!(
+        "GSTIN: {}  |  {}",
+        if settings.gstin.is_empty() { "Unregistered" } else { &settings.gstin },
+        if settings.address.is_empty() { &settings.state_code } else { &settings.address }
+    );
+    draw_text(&mut s, "F1", 9.0, left, y, &wrap_simple(&seller_line, 74));
     draw_text(&mut s, "F1", 9.0, right - 150.0, y, &format!("No: {}", invoice.invoice_number));
     y -= 12.0;
     draw_text(&mut s, "F1", 9.0, right - 150.0, y, &format!("Date: {}", &invoice.created_at[..19.min(invoice.created_at.len())]));
@@ -241,7 +246,7 @@ fn generate_a4_pdf(invoice: &Invoice) -> Vec<u8> {
     build_single_page_pdf(width, height, &s)
 }
 
-fn generate_thermal_80mm_pdf(invoice: &Invoice) -> Vec<u8> {
+fn generate_thermal_80mm_pdf(invoice: &Invoice, settings: &BusinessSettings) -> Vec<u8> {
     let width = 226.77; // 80mm in points
     let line_height = 12.0;
     let height = 240.0 + (invoice.items.len() as f64 * 26.0);
@@ -250,9 +255,19 @@ fn generate_thermal_80mm_pdf(invoice: &Invoice) -> Vec<u8> {
     let mut s = String::with_capacity(2048);
     let mut y = height - 20.0;
 
-    draw_text(&mut s, "F2", 11.0, 42.0, y, "LEDGERDESK RETAIL");
+    draw_text(&mut s, "F2", 10.5, left, y, &wrap_simple(&settings.trade_name.to_uppercase(), 28));
     y -= 12.0;
-    draw_text(&mut s, "F1", 7.2, 46.0, y, "GSTIN: 27AABCL1234F1Z5");
+    draw_text(
+        &mut s,
+        "F1",
+        7.2,
+        left,
+        y,
+        &format!(
+            "GSTIN: {}",
+            if settings.gstin.is_empty() { "Unregistered" } else { &settings.gstin }
+        ),
+    );
     y -= 10.0;
     draw_text(&mut s, "F2", 8.0, 78.0, y, "TAX INVOICE");
     y -= 8.0;
@@ -319,6 +334,7 @@ fn generate_thermal_80mm_pdf(invoice: &Invoice) -> Vec<u8> {
 
 pub fn export_invoice_pdf(
     invoice: &Invoice,
+    settings: &BusinessSettings,
     format: &str,
     output_dir: PathBuf,
 ) -> AppResult<PdfExportResult> {
@@ -326,8 +342,8 @@ pub fn export_invoice_pdf(
 
     let normalized = format.trim().to_lowercase();
     let pdf_bytes = match normalized.as_str() {
-        "thermal" | "thermal-80mm" | "80mm" => generate_thermal_80mm_pdf(invoice),
-        "a4" => generate_a4_pdf(invoice),
+        "thermal" | "thermal-80mm" | "80mm" => generate_thermal_80mm_pdf(invoice, settings),
+        "a4" => generate_a4_pdf(invoice, settings),
         other => {
             return Err(AppError::Pdf(format!(
                 "Unsupported PDF format '{other}'. Expected 'a4' or 'thermal'."

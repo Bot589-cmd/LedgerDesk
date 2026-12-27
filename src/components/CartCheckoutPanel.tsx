@@ -1,9 +1,11 @@
 import { Minus, Plus, ReceiptText, ShoppingCart, Trash2 } from "lucide-react";
-import type { CartItem, PaymentMethod } from "../types/ledger";
+import type { CartItem, Customer, PaymentMethod } from "../types/ledger";
 import { calculateCartTotals, formatINR } from "../lib/tax";
 
 interface CartCheckoutPanelProps {
   cart: CartItem[];
+  customers: Customer[];
+  selectedCustomerId: string;
   customerName: string;
   customerGstin: string;
   customerPhone: string;
@@ -11,6 +13,7 @@ interface CartCheckoutPanelProps {
   isInterstate: boolean;
   paymentMethod: PaymentMethod;
   isSubmitting: boolean;
+  onSelectCustomer: (customerId: string) => void;
   onChangeCustomerName: (value: string) => void;
   onChangeCustomerGstin: (value: string) => void;
   onChangeCustomerPhone: (value: string) => void;
@@ -39,6 +42,8 @@ const PAYMENT_METHODS: PaymentMethod[] = ["CASH", "UPI", "CARD", "CREDIT"];
 
 export function CartCheckoutPanel({
   cart,
+  customers,
+  selectedCustomerId,
   customerName,
   customerGstin,
   customerPhone,
@@ -46,6 +51,7 @@ export function CartCheckoutPanel({
   isInterstate,
   paymentMethod,
   isSubmitting,
+  onSelectCustomer,
   onChangeCustomerName,
   onChangeCustomerGstin,
   onChangeCustomerPhone,
@@ -84,6 +90,20 @@ export function CartCheckoutPanel({
 
       {/* Customer & GST supply details */}
       <div className="border-b border-slate-100 bg-slate-50/70 px-4 py-3 space-y-2">
+        {customers.length > 0 && (
+          <select
+            value={selectedCustomerId}
+            onChange={(e) => onSelectCustomer(e.target.value)}
+            className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none"
+          >
+            <option value="">Walk-in / Custom Customer</option>
+            {customers.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name} — {c.phone} (Due ₹{c.outstanding_balance.toFixed(0)})
+              </option>
+            ))}
+          </select>
+        )}
         <div className="grid grid-cols-2 gap-2">
           <input
             type="text"

@@ -1,16 +1,18 @@
 import { useMemo, useRef, useState } from "react";
-import { Barcode, Package, Plus, Search } from "lucide-react";
+import { Barcode, Camera, Package, Plus, Search } from "lucide-react";
 import type { Product } from "../types/ledger";
 import { formatINR } from "../lib/tax";
 
 interface ProductSearchPanelProps {
   products: Product[];
   onAddToCart: (product: Product) => void;
+  onOpenCameraScanner?: () => void;
 }
 
 export function ProductSearchPanel({
   products,
   onAddToCart,
+  onOpenCameraScanner,
 }: ProductSearchPanelProps) {
   const [query, setQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("All");
@@ -66,11 +68,23 @@ export function ProductSearchPanel({
             <Barcode className="h-4 w-4 text-indigo-600" />
             Barcode / Item Search
           </h2>
-          {scanFeedback && (
-            <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
-              {scanFeedback}
-            </span>
-          )}
+          <div className="flex items-center gap-2">
+            {scanFeedback && (
+              <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
+                {scanFeedback}
+              </span>
+            )}
+            {onOpenCameraScanner && (
+              <button
+                type="button"
+                onClick={onOpenCameraScanner}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-indigo-700 cursor-pointer"
+              >
+                <Camera className="h-3.5 w-3.5" />
+                Scan
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="relative">

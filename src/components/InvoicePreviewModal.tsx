@@ -1,20 +1,24 @@
-import { FileDown, Printer, Receipt, X } from "lucide-react";
-import type { Invoice, InvoiceLineItem } from "../types/ledger";
+import { Bluetooth, FileDown, Printer, Receipt, X } from "lucide-react";
+import type { BusinessSettings, Invoice, InvoiceLineItem } from "../types/ledger";
 import { formatINR } from "../lib/tax";
 
 interface InvoicePreviewModalProps {
   invoice: Invoice;
   items: InvoiceLineItem[];
+  businessSettings: BusinessSettings;
   isDraft?: boolean;
   onExportPdf?: (invoiceId: string, format: "a4" | "thermal") => void;
+  onDirectPrintEscPos?: (invoiceId: string) => void;
   onClose: () => void;
 }
 
 export function InvoicePreviewModal({
   invoice,
   items,
+  businessSettings,
   isDraft = false,
   onExportPdf,
+  onDirectPrintEscPos,
   onClose,
 }: InvoicePreviewModalProps) {
   const isInterstate = invoice.is_interstate === 1;
@@ -34,6 +38,17 @@ export function InvoicePreviewModal({
             )}
           </div>
           <div className="flex items-center gap-2">
+            {!isDraft && onDirectPrintEscPos && (
+              <button
+                type="button"
+                onClick={() => onDirectPrintEscPos(invoice.id)}
+                className="inline-flex items-center gap-1.5 rounded-md border border-emerald-300 bg-emerald-50 px-2.5 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+                title="Direct ESC/POS thermal print (no PDF needed)"
+              >
+                <Bluetooth className="h-3.5 w-3.5" />
+                ESC/POS Print
+              </button>
+            )}
             {!isDraft && onExportPdf && (
               <>
                 <button
@@ -76,13 +91,16 @@ export function InvoicePreviewModal({
           <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-4">
             <div>
               <h1 className="text-lg font-bold tracking-tight text-slate-900">
-                LedgerDesk Retail Pvt. Ltd.
+                {businessSettings.legal_name}
               </h1>
               <p className="text-slate-600 mt-0.5">
-                GSTIN: <span className="font-mono font-semibold">27AABCL1234F1Z5</span>
+                GSTIN:{" "}
+                <span className="font-mono font-semibold">
+                  {businessSettings.gstin || "Configure in Settings"}
+                </span>
               </p>
               <p className="text-slate-500">
-                Plot 42, MG Road Commercial Complex, Mumbai — 400001
+                {businessSettings.address || businessSettings.state_code}
               </p>
             </div>
             <div className="text-right">
